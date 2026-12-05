@@ -13,7 +13,8 @@ import javax.net.ssl.SSLSocket
 
 class TvPairingClient(
     private val host: String,
-    private val tls: TvPairingTls
+    private val tls: TvPairingTls,
+    private val identityStore: TvIdentityStore
 ) {
     private var socket: SSLSocket? = null
 
@@ -101,9 +102,6 @@ class TvPairingClient(
 
     private fun tlsIdentityCertificate() = identity.certificate
     private val identity by lazy { identityStore.get() }
-    private lateinit var identityStore: TvIdentityStore
-
-    fun setIdentityStore(store: TvIdentityStore) { identityStore = store }
 
     @Synchronized
     fun close() {
