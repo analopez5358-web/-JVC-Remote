@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -56,8 +57,16 @@ fun JvcRemoteApp() {
     var ip by remember { mutableStateOf("192.168.1.31") }
     var showConnect by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
+    var pairing by remember { mutableStateOf(false) }
+    var pinPrompt by remember { mutableStateOf(false) }
+    var pinCode by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("Introduce la IP de tu televisor.") }
     val scope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
+    val pairingClient = remember(ip) {
+        val identityStore = TvIdentityStore(appContext)
+        TvPairingClient(ip.trim(), TvPairingTls(identityStore), identityStore)
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         background = Bg, surface = Panel, primary = Accent,
@@ -75,7 +84,8 @@ fun JvcRemoteApp() {
                     }
                     Surface(shape = RoundedCornerShape(50), color = Panel) {
                         Text("●  $status", modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            color = if (status == "TV localizada") Color(0xFF78D6A0) else Muted, fontSize = 11.sp)
+                            color = if (status == "TV localizada" || status == "Emparejado") Color(0xFF78D6A0) else Muted,
+                            fontSize = 11.sp)
                     }
                 }
 
@@ -113,53 +123,83 @@ fun JvcRemoteApp() {
                     ActionTile("Volumen +", Icons.Default.VolumeUp, Modifier.weight(1f))
                 }
                 Spacer(Modifier.weight(1f))
-                Text("JVC Remote · versión 0.2 · prueba de red", color = Muted, fontSize = 11.sp)
+                Text("JVC Remote · versión 0.3 · emparejamiento", color = Muted, fontSize = 11.sp)
             }
         }
     }
 
     if (showConnect) {
         AlertDialog(
-            onDismissRequest = { if (!checking) showConnect = false },
-            title = { Text("Conectar con tu JVC") },
+            onDismissRequest = { if (!checking && !pairing) showConnect = false },
+            title = { Text(if (pinPrompt) "Código del televisor" else "Conectar con tu JVC") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Dirección IP del televisor", color = Muted)
-                    OutlinedTextField(
-                        value = ip,
-                        onValueChange = { ip = it },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        placeholder = { Text("192.168.1.31") }
-                    )
+                    if (!pinPrompt) {
+                        Text("Dirección IP del televisor", color = Muted)
+                        OutlinedTextField(
+                            value = ip,
+                            onValueChange = { ip = it },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            placeholder = { Text("192.168.1.31") }
+                        )
+                    } else {
+                        Text("Escribe los seis caracteres que aparecen en la pantalla del JVC.", color = Muted)
+                        OutlinedTextField(
+                            value = pinCode,
+                            onValueChange = { pinCode = it.uppercase().filter { ch -> ch.isDigit() || ch in 'A'..'F' }.take(6) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            placeholder = { Text("ABC123") }
+                        )
+                    }
                     Text(result, color = Muted, fontSize = 13.sp)
-                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (checking || pairing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !checking && ip.isNotBlank(),
+                    enabled = !checking && !pairing && if (pinPrompt) pinCode.length == 6 else ip.isNotBlank(),
                     onClick = {
-                        checking = true
-                        result = "Comprobando puertos de Android TV Remote…"
-                        scope.launch {
-                            val checks = checkTvPorts(ip.trim())
-                            val pairing = checks.first { it.port == 6467 }.open
-                            val remote = checks.first { it.port == 6466 }.open
-                            result = when {
-                                pairing && remote -> "Los puertos 6467 y 6466 responden. La red permite intentar el emparejamiento."
-                                pairing -> "El puerto de emparejamiento 6467 responde; el puerto de control 6466 no respondió."
-                                remote -> "El puerto de control 6466 responde; el puerto de emparejamiento 6467 no respondió."
-                                else -> "No hubo respuesta en los puertos 6467/6466. Comprueba que TV y teléfono estén en la misma Wi-Fi."
+                        if (pinPrompt) {
+                            pairing = true
+                            result = "Enviando código de emparejamiento…"
+                            scope.launch {
+                                try {
+                                    result = withContext(Dispatchers.IO) { pairingClient.submitPin(pinCode) }
+                                    status = "Emparejado"
+                                    pinPrompt = false
+                                } catch (t: Throwable) {
+                                    result = t.message ?: "No se pudo completar el emparejamiento."
+                                } finally { pairing = false }
                             }
-                            status = if (pairing || remote) "TV localizada" else "Sin conexión"
-                            checking = false
+                        } else {
+                            pairing = true
+                            result = "Solicitando código al televisor…"
+                            scope.launch {
+                                try {
+                                    result = withContext(Dispatchers.IO) { pairingClient.begin() }
+                                    pinPrompt = result.contains("código de emparejamiento")
+                                } catch (t: Throwable) {
+                                    result = t.message ?: "No se pudo iniciar el emparejamiento."
+                                    pairingClient.close()
+                                } finally { pairing = false }
+                            }
                         }
                     }
-                ) { Text("Comprobar TV") }
+                ) { Text(if (pinPrompt) "Enviar código" else "Solicitar código") }
             },
             dismissButton = {
-                TextButton(onClick = { if (!checking) showConnect = false }) { Text("Cerrar") }
+                Row {
+                    if (pinPrompt) {
+                        TextButton(onClick = { pinPrompt = false; pinCode = ""; result = "Puedes volver a solicitar el código." }) {
+                            Text("Volver")
+                        }
+                    }
+                    TextButton(onClick = { if (!checking && !pairing) { pairingClient.close(); showConnect = false } }) {
+                        Text("Cerrar")
+                    }
+                }
             }
         )
     }
