@@ -42,6 +42,8 @@ class TvRemoteSession(
         failure?.let { close(); throw IOException(it) }
     }
 
+    fun isConnected(): Boolean = !closed.get() && socket?.let { it.isConnected && !it.isClosed } == true
+
     fun sendKey(code: Int) {
         if (closed.get()) throw IOException("El control remoto no está conectado.")
         val key = RemoteMessageProto.RemoteKeyCode.forNumber(code)
