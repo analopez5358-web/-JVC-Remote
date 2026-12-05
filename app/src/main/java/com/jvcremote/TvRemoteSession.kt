@@ -25,12 +25,11 @@ class TvRemoteSession(
     fun connect() {
         close()
         failure = null
-        ready.countDown()
-        // A fresh latch is needed for every connection.
+        // Wait for the TV's RemoteStart message before enabling the controls.
         val latch = CountDownLatch(1)
-        currentReady = latch
         val s = tls.connect(host, 6466)
         socket = s
+        s.soTimeout = 0
         closed.set(false)
         Thread({ readLoop(s, latch) }, "JVC-Remote-Reader").apply {
             isDaemon = true
@@ -42,8 +41,6 @@ class TvRemoteSession(
         }
         failure?.let { close(); throw IOException(it) }
     }
-
-    @Volatile private var currentReady = CountDownLatch(1)
 
     fun sendKey(code: Int) {
         if (closed.get()) throw IOException("El control remoto no está conectado.")
@@ -104,9 +101,7 @@ class TvRemoteSession(
                                 ).build()
                         )
                     }
-                    msg.hasRemoteStart() -> {
-                        if (msg.remoteStart.started) latch.countDown()
-                    }
+                    msg.hasRemoteStart() -> latch.countDown()
                 }
             }
         } catch (t: Throwable) {
