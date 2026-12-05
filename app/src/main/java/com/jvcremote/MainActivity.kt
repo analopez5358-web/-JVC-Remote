@@ -3,6 +3,7 @@ package com.jvcremote
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,9 +64,39 @@ fun JvcRemoteApp() {
     var result by remember { mutableStateOf("Introduce la IP de tu televisor.") }
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
-    val pairingClient = remember(ip) {
-        val identityStore = TvIdentityStore(appContext)
-        TvPairingClient(ip.trim(), TvPairingTls(identityStore), identityStore)
+    val identityStore = remember(appContext) { TvIdentityStore(appContext) }
+    val tls = remember(identityStore) { TvPairingTls(identityStore) }
+    val pairingClient = remember(ip, tls, identityStore) {
+        TvPairingClient(ip.trim(), tls, identityStore)
+    }
+    val remoteSession = remember(ip, tls) { TvRemoteSession(ip.trim(), tls) }
+
+    fun sendRemoteKey(code: Int) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { remoteSession.sendKey(code) }
+            } catch (t: Throwable) {
+                status = "Sin control"
+                result = t.message ?: "No se pudo enviar la orden."
+            }
+        }
+    }
+
+    fun connectRemote() {
+        pairing = true
+        result = "Conectando al servicio de control del televisor…"
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { remoteSession.connect() }
+                status = "Control activo"
+                result = "Control remoto conectado. Ya puedes usar los botones."
+            } catch (t: Throwable) {
+                status = "Sin control"
+                result = t.message ?: "No se pudo iniciar el control remoto. Empareja el televisor primero."
+            } finally {
+                pairing = false
+            }
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -97,11 +128,15 @@ fun JvcRemoteApp() {
                         Text("Tu televisor JVC", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text("IP guardada: $ip", color = Muted, fontSize = 12.sp)
                         Spacer(Modifier.height(14.dp))
-                        Button(onClick = { showConnect = true }, modifier = Modifier.fillMaxWidth(),
+                        Button(onClick = { connectRemote() }, modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Default.Wifi, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Configurar conexión")
+                            Text("Conectar control remoto")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { showConnect = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Emparejar / configurar TV")
                         }
                     }
                 }
@@ -109,18 +144,24 @@ fun JvcRemoteApp() {
                 Spacer(Modifier.height(24.dp))
                 Text("NAVEGACIÓN", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                RemotePad()
+                RemotePad(
+                    onUp = { sendRemoteKey(19) },
+                    onDown = { sendRemoteKey(20) },
+                    onLeft = { sendRemoteKey(21) },
+                    onRight = { sendRemoteKey(22) },
+                    onOk = { sendRemoteKey(23) }
+                )
                 Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ActionTile("Atrás", Icons.Default.ArrowBack, Modifier.weight(1f))
-                    ActionTile("Inicio", Icons.Default.Home, Modifier.weight(1f))
-                    ActionTile("Menú", Icons.Default.Menu, Modifier.weight(1f))
+                    ActionTile("Atrás", Icons.Default.ArrowBack, Modifier.weight(1f)) { sendRemoteKey(4) }
+                    ActionTile("Inicio", Icons.Default.Home, Modifier.weight(1f)) { sendRemoteKey(3) }
+                    ActionTile("Menú", Icons.Default.Menu, Modifier.weight(1f)) { sendRemoteKey(82) }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ActionTile("Volumen −", Icons.Default.VolumeDown, Modifier.weight(1f))
-                    ActionTile("Silencio", Icons.Default.VolumeOff, Modifier.weight(1f))
-                    ActionTile("Volumen +", Icons.Default.VolumeUp, Modifier.weight(1f))
+                    ActionTile("Volumen −", Icons.Default.VolumeDown, Modifier.weight(1f)) { sendRemoteKey(25) }
+                    ActionTile("Silencio", Icons.Default.VolumeOff, Modifier.weight(1f)) { sendRemoteKey(164) }
+                    ActionTile("Volumen +", Icons.Default.VolumeUp, Modifier.weight(1f)) { sendRemoteKey(24) }
                 }
                 Spacer(Modifier.weight(1f))
                 Text("JVC Remote · versión 0.3 · emparejamiento", color = Muted, fontSize = 11.sp)
@@ -167,8 +208,11 @@ fun JvcRemoteApp() {
                             scope.launch {
                                 try {
                                     result = withContext(Dispatchers.IO) { pairingClient.submitPin(pinCode) }
-                                    status = "Emparejado"
                                     pinPrompt = false
+                                    result = "Código aceptado. Iniciando el control remoto…"
+                                    withContext(Dispatchers.IO) { remoteSession.connect() }
+                                    status = "Control activo"
+                                    result = "¡Control remoto conectado! Prueba los botones."
                                 } catch (t: Throwable) {
                                     result = t.message ?: "No se pudo completar el emparejamiento."
                                 } finally { pairing = false }
@@ -206,25 +250,31 @@ fun JvcRemoteApp() {
 }
 
 @Composable
-private fun RemotePad() {
+private fun RemotePad(
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+    onOk: () -> Unit
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        PadButton(Icons.Default.KeyboardArrowUp, "Arriba")
+        PadButton(Icons.Default.KeyboardArrowUp, "Arriba", onUp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PadButton(Icons.Default.KeyboardArrowLeft, "Izquierda")
+            PadButton(Icons.Default.KeyboardArrowLeft, "Izquierda", onLeft)
             Surface(shape = CircleShape, color = Color(0xFF26364F), modifier = Modifier.size(88.dp)) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxSize().clickable(onClick = onOk), contentAlignment = Alignment.Center) {
                     Text("OK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 }
             }
-            PadButton(Icons.Default.KeyboardArrowRight, "Derecha")
+            PadButton(Icons.Default.KeyboardArrowRight, "Derecha", onRight)
         }
-        PadButton(Icons.Default.KeyboardArrowDown, "Abajo")
+        PadButton(Icons.Default.KeyboardArrowDown, "Abajo", onDown)
     }
 }
 
 @Composable
-private fun PadButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
-    Surface(shape = CircleShape, color = Panel, modifier = Modifier.size(58.dp)) {
+private fun PadButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(shape = CircleShape, color = Panel, modifier = Modifier.size(58.dp).clickable(onClick = onClick)) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(30.dp))
         }
@@ -232,8 +282,13 @@ private fun PadButton(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-private fun ActionTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier.height(64.dp), shape = RoundedCornerShape(16.dp), color = Panel) {
+private fun ActionTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(modifier = modifier.height(64.dp).clickable(onClick = onClick), shape = RoundedCornerShape(16.dp), color = Panel) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(icon, contentDescription = label, tint = Accent)
             Text(label, color = Color.White, fontSize = 11.sp)
