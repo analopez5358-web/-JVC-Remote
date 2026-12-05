@@ -12,6 +12,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,7 +58,11 @@ private suspend fun checkTvPorts(host: String): List<PortCheck> = withContext(Di
 @Composable
 fun JvcRemoteApp() {
     var status by remember { mutableStateOf("Sin comprobar") }
-    var ip by remember { mutableStateOf("192.168.1.31") }
+    val appContext = LocalContext.current.applicationContext
+    val prefs = remember(appContext) { appContext.getSharedPreferences("jvc_remote_settings", android.content.Context.MODE_PRIVATE) }
+    var ip by remember(appContext) { mutableStateOf(prefs.getString("tv_ip", "192.168.1.31") ?: "192.168.1.31") }
+    var wasConnected by remember { mutableStateOf(false) }
+    var reconnecting by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var pairing by remember { mutableStateOf(false) }
@@ -63,13 +70,35 @@ fun JvcRemoteApp() {
     var pinCode by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("Introduce la IP de tu televisor.") }
     val scope = rememberCoroutineScope()
-    val appContext = LocalContext.current.applicationContext
     val identityStore = remember(appContext) { TvIdentityStore(appContext) }
     val tls = remember(identityStore) { TvPairingTls(identityStore) }
     val pairingClient = remember(ip, tls, identityStore) {
         TvPairingClient(ip.trim(), tls, identityStore)
     }
     val remoteSession = remember(ip, tls) { TvRemoteSession(ip.trim(), tls) }
+
+    LaunchedEffect(ip) { prefs.edit().putString("tv_ip", ip.trim()).apply() }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, remoteSession, wasConnected) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && wasConnected && !remoteSession.isConnected() && !reconnecting) {
+                reconnecting = true
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { remoteSession.connect() }
+                        status = "Control activo"
+                        result = "Conexión recuperada automáticamente."
+                    } catch (t: Throwable) {
+                        status = "Sin control"
+                        result = t.message ?: "No se pudo recuperar la conexión. Pulsa Conectar control remoto."
+                    } finally { reconnecting = false }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun sendRemoteKey(code: Int) {
         scope.launch {
@@ -89,6 +118,7 @@ fun JvcRemoteApp() {
             try {
                 withContext(Dispatchers.IO) { remoteSession.connect() }
                 status = "Control activo"
+                wasConnected = true
                 result = "Control remoto conectado. Ya puedes usar los botones."
             } catch (t: Throwable) {
                 status = "Sin control"
@@ -164,7 +194,7 @@ fun JvcRemoteApp() {
                     ActionTile("Volumen +", Icons.Default.VolumeUp, Modifier.weight(1f)) { sendRemoteKey(24) }
                 }
                 Spacer(Modifier.weight(1f))
-                Text("JVC Remote · versión 0.3 · emparejamiento", color = Muted, fontSize = 11.sp)
+                Text("JVC Remote · versión 0.5.1", color = Muted, fontSize = 11.sp)
             }
         }
     }
@@ -212,6 +242,7 @@ fun JvcRemoteApp() {
                                     result = "Código aceptado. Iniciando el control remoto…"
                                     withContext(Dispatchers.IO) { remoteSession.connect() }
                                     status = "Control activo"
+                                    wasConnected = true
                                     result = "¡Control remoto conectado! Prueba los botones."
                                 } catch (t: Throwable) {
                                     result = t.message ?: "No se pudo completar el emparejamiento."
