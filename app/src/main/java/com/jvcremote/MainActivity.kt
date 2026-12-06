@@ -145,8 +145,24 @@ fun JvcRemoteApp() {
                     }
                     Surface(shape = RoundedCornerShape(50), color = Panel) {
                         Text("●  $status", modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            color = if (status == "TV localizada" || status == "Emparejado") Color(0xFF78D6A0) else Muted,
+                            color = if (status == "TV localizada" || status == "Emparejado" || status == "Control activo") Color(0xFF78D6A0) else Muted,
                             fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFB3261E),
+                        modifier = Modifier.size(46.dp).clickable {
+                            if (remoteSession.isConnected()) sendRemoteKey(26)
+                            else {
+                                status = "Sin control"
+                                result = "Conecta primero el control remoto para apagar el televisor."
+                            }
+                        }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("⏻", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
 
