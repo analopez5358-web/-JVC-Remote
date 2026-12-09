@@ -65,6 +65,8 @@ fun JvcRemoteApp() {
     val appContext = LocalContext.current.applicationContext
     val prefs = remember(appContext) { appContext.getSharedPreferences("jvc_remote_settings", android.content.Context.MODE_PRIVATE) }
     var ip by remember(appContext) { mutableStateOf(prefs.getString("tv_ip", "192.168.1.31") ?: "192.168.1.31") }
+    var pairedIp by remember(appContext) { mutableStateOf(prefs.getString("paired_tv_ip", "") ?: "") }
+    val isPaired = pairedIp == ip.trim() && ip.isNotBlank()
     var wasConnected by remember { mutableStateOf(false) }
     var reconnecting by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
@@ -83,6 +85,24 @@ fun JvcRemoteApp() {
     val remoteSession = remember(ip, tls) { TvRemoteSession(ip.trim(), tls) }
 
     LaunchedEffect(ip) { prefs.edit().putString("tv_ip", ip.trim()).apply() }
+
+    LaunchedEffect(ip, pairedIp) {
+        if (isPaired && !remoteSession.isConnected()) {
+            pairing = true
+            result = "Televisor recordado. Conectando automáticamente…"
+            try {
+                withContext(Dispatchers.IO) { remoteSession.connect() }
+                status = "Control activo"
+                wasConnected = true
+                result = "Conexión recuperada. Este televisor ya está emparejado."
+            } catch (t: Throwable) {
+                status = "Sin control"
+                result = t.message ?: "No se pudo conectar. Puedes intentarlo con Conectar control remoto."
+            } finally {
+                pairing = false
+            }
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, remoteSession, wasConnected) {
@@ -178,6 +198,7 @@ fun JvcRemoteApp() {
                         Spacer(Modifier.height(8.dp))
                         Text("Tu televisor JVC", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text("IP guardada: $ip", color = Muted, fontSize = 12.sp)
+                        Text(if (isPaired) "Televisor emparejado · se recordará" else "Pendiente de emparejamiento", color = if (isPaired) Color(0xFF78D6A0) else Muted, fontSize = 11.sp)
                         Spacer(Modifier.height(14.dp))
                         Button(onClick = { connectRemote() }, modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)) {
@@ -295,8 +316,10 @@ fun JvcRemoteApp() {
                             scope.launch {
                                 try {
                                     result = withContext(Dispatchers.IO) { pairingClient.submitPin(pinCode) }
+                                    prefs.edit().putString("paired_tv_ip", ip.trim()).apply()
+                                    pairedIp = ip.trim()
                                     pinPrompt = false
-                                    result = "Código aceptado. Iniciando el control remoto…"
+                                    result = "Emparejamiento guardado. Iniciando el control remoto…"
                                     withContext(Dispatchers.IO) { remoteSession.connect() }
                                     status = "Control activo"
                                     wasConnected = true
