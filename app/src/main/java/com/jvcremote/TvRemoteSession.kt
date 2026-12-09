@@ -57,6 +57,15 @@ class TvRemoteSession(
         write(msg)
     }
 
+    fun sendText(text: String) {
+        if (closed.get()) throw IOException("El control remoto no está conectado.")
+        if (text.isEmpty()) return
+        val msg = RemoteMessageProto.RemoteMessage.newBuilder()
+            .setRemoteImeKeyInject(RemoteMessageProto.RemoteImeKeyInject.newBuilder().setText(text))
+            .build()
+        write(msg)
+    }
+
     @Synchronized
     fun close() {
         closed.set(true)
