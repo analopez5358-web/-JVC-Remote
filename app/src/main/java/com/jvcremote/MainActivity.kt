@@ -5,6 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -68,6 +72,7 @@ fun JvcRemoteApp() {
     var pairing by remember { mutableStateOf(false) }
     var pinPrompt by remember { mutableStateOf(false) }
     var pinCode by remember { mutableStateOf("") }
+    var touchText by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("Introduce la IP de tu televisor.") }
     val scope = rememberCoroutineScope()
     val identityStore = remember(appContext) { TvIdentityStore(appContext) }
@@ -135,7 +140,7 @@ fun JvcRemoteApp() {
     )) {
         Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp),
+                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -209,8 +214,44 @@ fun JvcRemoteApp() {
                     ActionTile("Silencio", Icons.Default.VolumeOff, Modifier.weight(1f)) { sendRemoteKey(164) }
                     ActionTile("Volumen +", Icons.Default.VolumeUp, Modifier.weight(1f)) { sendRemoteKey(24) }
                 }
-                Spacer(Modifier.weight(1f))
-                Text("JVC Remote · versión 0.5.1", color = Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(18.dp))
+                Text("PANEL TÁCTIL", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                TouchPad(
+                    onUp = { sendRemoteKey(19) },
+                    onDown = { sendRemoteKey(20) },
+                    onLeft = { sendRemoteKey(21) },
+                    onRight = { sendRemoteKey(22) },
+                    onTap = { sendRemoteKey(23) }
+                )
+                Spacer(Modifier.height(16.dp))
+                Text("TECLADO DEL TV", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = touchText,
+                    onValueChange = { touchText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Escribe una búsqueda o dirección…") },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            if (touchText.isNotBlank()) {
+                                val value = touchText
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { remoteSession.sendText(value) }
+                                        touchText = ""
+                                    } catch (t: Throwable) {
+                                        status = "Sin control"
+                                        result = t.message ?: "No se pudo enviar el texto."
+                                    }
+                                }
+                            }
+                        }) { Icon(Icons.Default.Send, contentDescription = "Enviar texto", tint = Accent) }
+                    }
+                )
+                Text("El teclado del teléfono aparecerá al tocar el campo.", color = Muted, fontSize = 10.sp)
+                Spacer(Modifier.height(12.dp))
+                Text("JVC Remote · versión 0.6.0", color = Muted, fontSize = 11.sp)
             }
         }
     }
@@ -295,6 +336,38 @@ fun JvcRemoteApp() {
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun TouchPad(onUp: () -> Unit, onDown: () -> Unit, onLeft: () -> Unit, onRight: () -> Unit, onTap: () -> Unit) {
+    var moved by remember { mutableStateOf(false) }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    Surface(
+        modifier = Modifier.fillMaxWidth().height(150.dp).pointerInput(Unit) {
+            detectDragGestures(
+                onDragStart = { moved = false; dragX = 0f; dragY = 0f },
+                onDragEnd = { if (!moved) onTap() },
+                onDrag = { change, amount ->
+                    change.consume()
+                    moved = true
+                    dragX += amount.x
+                    dragY += amount.y
+                    val threshold = 42f
+                    if (kotlin.math.abs(dragX) >= threshold) { if (dragX > 0) onRight() else onLeft(); dragX = 0f }
+                    if (kotlin.math.abs(dragY) >= threshold) { if (dragY > 0) onDown() else onUp(); dragY = 0f }
+                }
+            )
+        },
+        shape = RoundedCornerShape(20.dp), color = Panel
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.TouchApp, contentDescription = null, tint = Accent, modifier = Modifier.size(30.dp))
+                Text("Desliza para mover · toca para seleccionar", color = Muted, fontSize = 11.sp)
+            }
+        }
     }
 }
 
