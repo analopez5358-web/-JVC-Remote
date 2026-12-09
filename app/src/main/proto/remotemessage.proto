@@ -91,6 +91,7 @@ message RemoteMessage {
   RemotePingRequest remote_ping_request = 8;
   RemotePingResponse remote_ping_response = 9;
   RemoteKeyInject remote_key_inject = 10;
-  RemoteImeKeyInject remote_ime_key_inject = 20;\n  RemoteImeBatchEdit remote_ime_batch_edit = 21;
+  RemoteImeKeyInject remote_ime_key_inject = 20;
+  RemoteImeBatchEdit remote_ime_batch_edit = 21;
   RemoteStart remote_start = 40;
 }
