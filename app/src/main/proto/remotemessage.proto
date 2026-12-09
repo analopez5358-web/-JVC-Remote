@@ -31,7 +31,47 @@ message RemoteKeyInject {
   RemoteKeyCode key_code = 1;
   RemoteDirection direction = 2;
 }
-message RemoteImeKeyInject { string text = 1; }
+message RemoteTextFieldStatus {
+  int32 counter_field = 1;
+  string value = 2;
+  int32 start = 3;
+  int32 end = 4;
+  int32 int5 = 5;
+  string label = 6;
+}
+message RemoteEditorInfo {
+  int32 field_id = 1;
+  int32 input_type = 2;
+  int32 ime_options = 3;
+  string private_ime_options = 4;
+  string action_label = 5;
+  int32 action_id = 6;
+  int32 initial_selection_start = 7;
+  int32 initial_selection_end = 8;
+  int32 caps_mode = 9;
+  string hint = 10;
+  string label = 11;
+  string package_name = 12;
+  int32 field_id_extra = 13;
+}
+message RemoteImeKeyInject {
+  RemoteEditorInfo editor_info = 1;
+  RemoteTextFieldStatus text_field_status = 2;
+}
+message RemoteImeObject {
+  int32 start = 1;
+  int32 end = 2;
+  string value = 3;
+}
+message RemoteEditInfo {
+  int32 insert = 1;
+  RemoteImeObject text_field_status = 2;
+}
+message RemoteImeBatchEdit {
+  int32 ime_counter = 1;
+  int32 field_counter = 2;
+  repeated RemoteEditInfo edit_info = 3;
+}
 message RemotePingResponse { int32 val1 = 1; }
 message RemotePingRequest { int32 val1 = 1; int32 val2 = 2; }
 message RemoteSetActive { int32 active = 1; }
@@ -51,6 +91,6 @@ message RemoteMessage {
   RemotePingRequest remote_ping_request = 8;
   RemotePingResponse remote_ping_response = 9;
   RemoteKeyInject remote_key_inject = 10;
-  RemoteImeKeyInject remote_ime_key_inject = 20;
+  RemoteImeKeyInject remote_ime_key_inject = 20;\n  RemoteImeBatchEdit remote_ime_batch_edit = 21;
   RemoteStart remote_start = 40;
 }
