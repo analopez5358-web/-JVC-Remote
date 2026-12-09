@@ -86,18 +86,20 @@ fun JvcRemoteApp() {
 
     LaunchedEffect(ip) { prefs.edit().putString("tv_ip", ip.trim()).apply() }
 
-    LaunchedEffect(ip, pairedIp) {
-        if (isPaired && !remoteSession.isConnected()) {
+    LaunchedEffect(ip) {
+        if (ip.isNotBlank() && !remoteSession.isConnected()) {
             pairing = true
-            result = "Televisor recordado. Conectando automáticamente…"
+            result = if (isPaired) "Televisor recordado. Conectando automáticamente…" else "Comprobando si el televisor ya está emparejado…"
             try {
                 withContext(Dispatchers.IO) { remoteSession.connect() }
+                prefs.edit().putString("paired_tv_ip", ip.trim()).apply()
+                pairedIp = ip.trim()
                 status = "Control activo"
                 wasConnected = true
-                result = "Conexión recuperada. Este televisor ya está emparejado."
+                result = "Conexión automática correcta. Emparejamiento recordado."
             } catch (t: Throwable) {
                 status = "Sin control"
-                result = t.message ?: "No se pudo conectar. Puedes intentarlo con Conectar control remoto."
+                result = t.message ?: "No se pudo conectar. Si es la primera vez, empareja el televisor."
             } finally {
                 pairing = false
             }
@@ -142,9 +144,11 @@ fun JvcRemoteApp() {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { remoteSession.connect() }
+                prefs.edit().putString("paired_tv_ip", ip.trim()).apply()
+                pairedIp = ip.trim()
                 status = "Control activo"
                 wasConnected = true
-                result = "Control remoto conectado. Ya puedes usar los botones."
+                result = "Control remoto conectado. Emparejamiento guardado para próximos inicios."
             } catch (t: Throwable) {
                 status = "Sin control"
                 result = t.message ?: "No se pudo iniciar el control remoto. Empareja el televisor primero."
