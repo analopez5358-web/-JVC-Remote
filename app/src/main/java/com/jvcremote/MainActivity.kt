@@ -270,7 +270,9 @@ fun JvcRemoteApp() {
                             scope.launch {
                                 try {
                                     result = withContext(Dispatchers.IO) { pairingClient.begin() }
-                                    pinPrompt = result.contains("código de emparejamiento")
+                                    pinPrompt = true
+                                    pinCode = ""
+                                    result = "Código solicitado. Revisa la pantalla de tu televisor JVC e introduce los seis caracteres."
                                 } catch (t: Throwable) {
                                     result = t.message ?: "No se pudo iniciar el emparejamiento."
                                     pairingClient.close()
