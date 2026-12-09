@@ -12,6 +12,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -253,28 +255,42 @@ fun JvcRemoteApp() {
                 Text("TECLADO DEL TV", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 OutlinedTextField(
                     value = touchText,
-                    onValueChange = { touchText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Escribe una búsqueda o dirección…") },
-                    singleLine = true,
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            if (touchText.isNotBlank()) {
-                                val value = touchText
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { remoteSession.sendText(value) }
-                                        touchText = ""
-                                    } catch (t: Throwable) {
-                                        status = "Sin control"
-                                        result = t.message ?: "No se pudo enviar el texto."
+                    onValueChange = { newValue ->
+                        val oldValue = touchText
+                        touchText = newValue
+                        var prefix = 0
+                        while (prefix < oldValue.length && prefix < newValue.length && oldValue[prefix] == newValue[prefix]) prefix++
+                        var suffix = 0
+                        while (suffix < oldValue.length - prefix && suffix < newValue.length - prefix &&
+                            oldValue[oldValue.length - 1 - suffix] == newValue[newValue.length - 1 - suffix]) suffix++
+                        val deleteCount = oldValue.length - prefix - suffix
+                        val inserted = newValue.substring(prefix, newValue.length - suffix)
+                        if (deleteCount > 0 || inserted.isNotEmpty()) {
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        repeat(deleteCount) { remoteSession.sendKey(67) }
+                                        if (inserted.isNotEmpty()) remoteSession.sendText(inserted)
                                     }
+                                } catch (t: Throwable) {
+                                    status = "Sin control"
+                                    result = t.message ?: "No se pudo enviar la escritura al televisor."
                                 }
                             }
-                        }) { Icon(Icons.Default.Send, contentDescription = "Enviar texto", tint = Accent) }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Toca aquí y escribe en el TV…") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { sendRemoteKey(66) }),
+                    trailingIcon = {
+                        IconButton(onClick = { sendRemoteKey(66) }) {
+                            Icon(Icons.Default.Send, contentDescription = "Enviar / aceptar", tint = Accent)
+                        }
                     }
                 )
-                Text("El teclado del teléfono aparecerá al tocar el campo.", color = Muted, fontSize = 10.sp)
+                Text("Escribe y cada cambio se enviará al televisor. Usa ✓ para aceptar.", color = Muted, fontSize = 10.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("JVC Remote · versión 0.6.0", color = Muted, fontSize = 11.sp)
             }
