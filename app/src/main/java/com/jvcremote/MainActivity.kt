@@ -269,8 +269,7 @@ fun JvcRemoteApp() {
                             scope.launch {
                                 try {
                                     withContext(Dispatchers.IO) {
-                                        repeat(deleteCount) { remoteSession.sendKey(67) }
-                                        if (inserted.isNotEmpty()) remoteSession.sendText(inserted)
+                                        remoteSession.sendText(inserted, deleteCount)
                                     }
                                 } catch (t: Throwable) {
                                     status = "Sin control"
