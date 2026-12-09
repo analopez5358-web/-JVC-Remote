@@ -29,6 +29,7 @@ message RemoteKeyInject {
   RemoteKeyCode key_code = 1;
   RemoteDirection direction = 2;
 }
+message RemoteImeKeyInject { string text = 1; }
 message RemotePingResponse { int32 val1 = 1; }
 message RemotePingRequest { int32 val1 = 1; int32 val2 = 2; }
 message RemoteSetActive { int32 active = 1; }
@@ -48,5 +49,6 @@ message RemoteMessage {
   RemotePingRequest remote_ping_request = 8;
   RemotePingResponse remote_ping_response = 9;
   RemoteKeyInject remote_key_inject = 10;
+  RemoteImeKeyInject remote_ime_key_inject = 20;
   RemoteStart remote_start = 40;
 }
