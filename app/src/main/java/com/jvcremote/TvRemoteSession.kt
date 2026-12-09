@@ -57,13 +57,24 @@ class TvRemoteSession(
         write(msg)
     }
 
-    fun sendText(text: String) {
+    fun sendText(text: String, deleteCount: Int = 0) {
         if (closed.get()) throw IOException("El control remoto no está conectado.")
-        if (text.isEmpty()) return
-        val msg = RemoteMessageProto.RemoteMessage.newBuilder()
-            .setRemoteImeKeyInject(RemoteMessageProto.RemoteImeKeyInject.newBuilder().setText(text))
-            .build()
-        write(msg)
+        if (text.isEmpty() && deleteCount == 0) return
+        // Field id 0 is the protocol's blind-edit mode: delete the requested
+        // number of characters, then commit the supplied text.
+        val edit = RemoteMessageProto.RemoteEditInfo.newBuilder()
+            .setInsert(2)
+            .setTextFieldStatus(
+                RemoteMessageProto.RemoteImeObject.newBuilder()
+                    .setStart(0)
+                    .setEnd(deleteCount)
+                    .setValue(text)
+            )
+        val batch = RemoteMessageProto.RemoteImeBatchEdit.newBuilder()
+            .setImeCounter(0)
+            .setFieldCounter(0)
+            .addEditInfo(edit)
+        write(RemoteMessageProto.RemoteMessage.newBuilder().setRemoteImeBatchEdit(batch).build())
     }
 
     @Synchronized
