@@ -73,7 +73,7 @@ fun JvcRemoteApp() {
     var showDevices by remember { mutableStateOf(false) }
     var selectedTvName by remember { mutableStateOf("") }
     val tvDiscovery = remember(appContext) { TvDiscovery(appContext) }
-    var ip by remember(appContext) { mutableStateOf(prefs.getString("tv_ip", "192.168.1.31") ?: "192.168.1.31") }
+    var ip by remember(appContext) { mutableStateOf(deviceStore.all().firstOrNull { it.isDefault }?.host ?: (prefs.getString("tv_ip", "192.168.1.31") ?: "192.168.1.31")) }
     fun saveCurrentDevice() {
         val host = ip.trim()
         if (host.isNotBlank()) {
@@ -442,6 +442,8 @@ fun JvcRemoteApp() {
             onDefault = { device ->
                 deviceStore.setDefault(device.host)
                 savedDevices = deviceStore.all()
+                ip = device.host
+                selectedTvName = device.name
             },
             onRemove = { device ->
                 deviceStore.remove(device.host)
