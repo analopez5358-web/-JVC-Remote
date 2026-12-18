@@ -2,7 +2,7 @@ name: Build JVC Remote APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/multi-tv-discovery" ]
   workflow_dispatch:
 
 permissions:
