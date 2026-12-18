@@ -66,7 +66,22 @@ fun JvcRemoteApp() {
     var status by remember { mutableStateOf("Sin comprobar") }
     val appContext = LocalContext.current.applicationContext
     val prefs = remember(appContext) { appContext.getSharedPreferences("jvc_remote_settings", android.content.Context.MODE_PRIVATE) }
+    val deviceStore = remember(appContext) { TvDeviceStore(appContext) }
+    var savedDevices by remember { mutableStateOf(deviceStore.all()) }
+    var discoveredDevices by remember { mutableStateOf(listOf<DiscoveredTv>()) }
+    var scanningDevices by remember { mutableStateOf(false) }
+    var showDevices by remember { mutableStateOf(false) }
+    var selectedTvName by remember { mutableStateOf("") }
+    val tvDiscovery = remember(appContext) { TvDiscovery(appContext) }
     var ip by remember(appContext) { mutableStateOf(prefs.getString("tv_ip", "192.168.1.31") ?: "192.168.1.31") }
+    fun saveCurrentDevice() {
+        val host = ip.trim()
+        if (host.isNotBlank()) {
+            val existing = deviceStore.all().firstOrNull { it.host == host }
+            deviceStore.save(existing ?: SavedTvDevice(host, selectedTvName.ifBlank { "JVC Android TV" }, deviceStore.all().isEmpty()))
+            savedDevices = deviceStore.all()
+        }
+    }
     var pairedIp by remember(appContext) { mutableStateOf(prefs.getString("paired_tv_ip", "") ?: "") }
     val isPaired = pairedIp == ip.trim() && ip.isNotBlank()
     var wasConnected by remember { mutableStateOf(false) }
@@ -86,6 +101,10 @@ fun JvcRemoteApp() {
     }
     val remoteSession = remember(ip, tls) { TvRemoteSession(ip.trim(), tls) }
 
+    DisposableEffect(tvDiscovery) {
+        onDispose { tvDiscovery.stop() }
+    }
+
     LaunchedEffect(ip) { prefs.edit().putString("tv_ip", ip.trim()).apply() }
 
     LaunchedEffect(ip) {
@@ -96,6 +115,7 @@ fun JvcRemoteApp() {
                 withContext(Dispatchers.IO) { remoteSession.connect() }
                 prefs.edit().putString("paired_tv_ip", ip.trim()).apply()
                 pairedIp = ip.trim()
+                saveCurrentDevice()
                 status = "Control activo"
                 wasConnected = true
                 result = "Conexión automática correcta. Emparejamiento recordado."
@@ -215,6 +235,12 @@ fun JvcRemoteApp() {
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(onClick = { showConnect = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("Emparejar / configurar TV")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { showDevices = true }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Devices, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Mis televisores · Buscar en Wi-Fi")
                         }
                     }
                 }
@@ -337,6 +363,7 @@ fun JvcRemoteApp() {
                                     result = withContext(Dispatchers.IO) { pairingClient.submitPin(pinCode) }
                                     prefs.edit().putString("paired_tv_ip", ip.trim()).apply()
                                     pairedIp = ip.trim()
+                                    saveCurrentDevice()
                                     pinPrompt = false
                                     result = "Emparejamiento guardado. Iniciando el control remoto…"
                                     withContext(Dispatchers.IO) { remoteSession.connect() }
@@ -377,6 +404,132 @@ fun JvcRemoteApp() {
                     }
                 }
             }
+        )
+    }
+
+    if (showDevices) {
+        TvDevicesDialog(
+            saved = savedDevices,
+            discovered = discoveredDevices,
+            scanning = scanningDevices,
+            onScan = {
+                discoveredDevices = emptyList()
+                scanningDevices = true
+                tvDiscovery.start(
+                    onFound = { tv -> discoveredDevices = (discoveredDevices.filterNot { it.host == tv.host } + tv) },
+                    onError = { scanningDevices = false }
+                )
+            },
+            onStopScan = { tvDiscovery.stop(); scanningDevices = false },
+            onSelectSaved = { device ->
+                ip = device.host
+                selectedTvName = device.name
+                showDevices = false
+                status = "Conectando"
+                result = "Conectando con ${device.name}…"
+            },
+            onSelectFound = { tv ->
+                ip = tv.host
+                selectedTvName = tv.serviceName
+                showDevices = false
+                showConnect = true
+                result = "Televisor detectado en ${tv.host}. Solicita el código para emparejarlo."
+            },
+            onRename = { device, name ->
+                deviceStore.rename(device.host, name)
+                savedDevices = deviceStore.all()
+            },
+            onDefault = { device ->
+                deviceStore.setDefault(device.host)
+                savedDevices = deviceStore.all()
+            },
+            onRemove = { device ->
+                deviceStore.remove(device.host)
+                savedDevices = deviceStore.all()
+            },
+            onDismiss = {
+                tvDiscovery.stop()
+                scanningDevices = false
+                showDevices = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TvDevicesDialog(
+    saved: List<SavedTvDevice>,
+    discovered: List<DiscoveredTv>,
+    scanning: Boolean,
+    onScan: () -> Unit,
+    onStopScan: () -> Unit,
+    onSelectSaved: (SavedTvDevice) -> Unit,
+    onSelectFound: (DiscoveredTv) -> Unit,
+    onRename: (SavedTvDevice, String) -> Unit,
+    onDefault: (SavedTvDevice) -> Unit,
+    onRemove: (SavedTvDevice) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var renaming by remember { mutableStateOf<SavedTvDevice?>(null) }
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mis televisores") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("GUARDADOS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (saved.isEmpty()) Text("Todavía no hay televisores guardados.", color = Muted, fontSize = 13.sp)
+                saved.forEach { device ->
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Tv, tint = Accent, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(device.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Text(device.host, color = Muted, fontSize = 11.sp)
+                                }
+                                if (device.isDefault) Text("★", color = Accent, fontSize = 18.sp)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { onSelectSaved(device) }) { Text("Conectar") }
+                                TextButton(onClick = { renaming = device; newName = device.name }) { Text("Renombrar") }
+                                TextButton(onClick = { onDefault(device) }) { Text("Predeterminar") }
+                                TextButton(onClick = { onRemove(device) }) { Text("Quitar") }
+                            }
+                        }
+                    }
+                }
+                Divider(color = Muted.copy(alpha = 0.25f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("EN TU RED WI-FI", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = if (scanning) onStopScan else onScan) { Text(if (scanning) "Detener" else "Buscar") }
+                }
+                if (discovered.isEmpty()) Text(if (scanning) "Buscando televisores compatibles…" else "Pulsa Buscar para detectar Android TV compatibles.", color = Muted, fontSize = 13.sp)
+                discovered.forEach { tv ->
+                    Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onSelectFound(tv) }) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Tv, tint = Accent, contentDescription = null)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(tv.serviceName, color = Color.White)
+                                Text(tv.host, color = Muted, fontSize = 11.sp)
+                            }
+                            Icon(Icons.Default.AddCircleOutline, tint = Accent, contentDescription = "Emparejar")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } }
+    )
+    if (renaming != null) {
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Cambiar nombre") },
+            text = { OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, label = { Text("Nombre del televisor") }) },
+            confirmButton = { TextButton(onClick = { renaming?.let { onRename(it, newName) }; renaming = null }) { Text("Guardar") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancelar") } }
         )
     }
 }
